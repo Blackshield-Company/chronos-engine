@@ -25,3 +25,17 @@ jobs:
       - run: cargo build --all-targets
       - run: cargo clippy --all-targets
       - run: cargo test
+
+  features:
+    # Feature-gated subsystems (editor, audio, asset pipeline, render) are where
+    # dependency bumps break the build; the default job above never compiles them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries for audio (alsa) and input (udev)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - run: cargo build --all-targets --features full
+      - run: cargo test --features full
