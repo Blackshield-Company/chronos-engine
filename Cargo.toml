@@ -77,7 +77,7 @@ version = "0.30"
 optional = true
 
 [dependencies.pollster]
-version = "0.4"
+version = "1.0"
 optional = true
 
 [dependencies.rhai]
