@@ -157,16 +157,19 @@ impl ComponentValue {
                         let color = data["color"]
                             .as_array()
                             .ok_or("Sprite requires an array color")?;
-                        let r = color[0]
-                            .as_u64()
+                        let r = color
+                            .first()
+                            .and_then(|value| value.as_u64())
                             .ok_or("Sprite color requires numeric values")?
                             as u8;
-                        let g = color[1]
-                            .as_u64()
+                        let g = color
+                            .get(1)
+                            .and_then(|value| value.as_u64())
                             .ok_or("Sprite color requires numeric values")?
                             as u8;
-                        let b = color[2]
-                            .as_u64()
+                        let b = color
+                            .get(2)
+                            .and_then(|value| value.as_u64())
                             .ok_or("Sprite color requires numeric values")?
                             as u8;
                         let layer = data["layer"]
@@ -433,15 +436,24 @@ pub fn spawn_component(
             let color = obj["color"].as_array().ok_or_else(|| {
                 SceneError::ComponentDeserialize("Sprite color must be an array".into())
             })?;
-            let r = color[0].as_u64().ok_or_else(|| {
-                SceneError::ComponentDeserialize("Sprite color r must be a number".into())
-            })? as u8;
-            let g = color[1].as_u64().ok_or_else(|| {
-                SceneError::ComponentDeserialize("Sprite color g must be a number".into())
-            })? as u8;
-            let b = color[2].as_u64().ok_or_else(|| {
-                SceneError::ComponentDeserialize("Sprite color b must be a number".into())
-            })? as u8;
+            let r = color
+                .first()
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    SceneError::ComponentDeserialize("Sprite color r must be a number".into())
+                })? as u8;
+            let g = color
+                .get(1)
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    SceneError::ComponentDeserialize("Sprite color g must be a number".into())
+                })? as u8;
+            let b = color
+                .get(2)
+                .and_then(|value| value.as_u64())
+                .ok_or_else(|| {
+                    SceneError::ComponentDeserialize("Sprite color b must be a number".into())
+                })? as u8;
             let layer = obj["layer"].as_i64().ok_or_else(|| {
                 SceneError::ComponentDeserialize("Sprite layer must be a number".into())
             })? as i32;
@@ -565,6 +577,35 @@ mod tests {
         assert_eq!(scene.prefabs[0].components.len(), 3);
         assert_eq!(scene.prefabs[1].name, "enemy");
         assert_eq!(scene.prefabs[1].components.len(), 3);
+    }
+
+    #[test]
+    fn test_sprite_short_color_array_is_rejected() {
+        let json = r#"{
+            "name": "bad_sprite",
+            "version": 1,
+            "prefabs": [{
+                "name": "sprite",
+                "components": [{
+                    "Sprite": {"symbol": "x", "color": [255, 0], "layer": 0}
+                }]
+            }]
+        }"#;
+
+        assert!(Scene::from_json(json).is_err());
+    }
+
+    #[test]
+    fn test_spawn_sprite_short_color_array_is_rejected() {
+        let mut world = World::new();
+        let entity = world.create_entity();
+        let value = ComponentValue::Sprite(
+            serde_json::json!({"symbol": "x", "color": [255, 0], "layer": 0}),
+        );
+
+        let result = spawn_component(&mut world, entity, value);
+        assert!(matches!(result, Err(SceneError::ComponentDeserialize(_))));
+        assert!(!world.has_component::<Sprite>(entity));
     }
 
     #[test]
