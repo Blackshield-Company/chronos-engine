@@ -143,7 +143,7 @@ impl Collider3D {
                 sphere_aabb_contact(0, 0, self_pos, *radius, other_pos, *half_extents)
             }
             (Collider3D::AABB { half_extents }, Collider3D::Sphere { radius }) => {
-                sphere_aabb_contact(0, 0, self_pos, *radius, other_pos, *half_extents).map(
+                sphere_aabb_contact(0, 0, other_pos, *radius, self_pos, *half_extents).map(
                     |mut c| {
                         c.normal = neg3(c.normal);
                         c
@@ -445,7 +445,7 @@ fn sphere_aabb_contact(
     let diff = sub3(sphere_pos, closest);
     let dist = len3(diff);
     if dist < radius && dist > 1e-8 {
-        let n = scale3(diff, 1.0 / dist);
+        let n = scale3(diff, -1.0 / dist);
         Some(Contact3D {
             entity_a: sphere_entity,
             entity_b: aabb_entity,
@@ -467,23 +467,23 @@ fn sphere_aabb_contact(
             .min(dz_min)
             .min(dz_max);
         let n = if min_d == dx_min {
-            [-1.0, 0.0, 0.0]
-        } else if min_d == dx_max {
             [1.0, 0.0, 0.0]
+        } else if min_d == dx_max {
+            [-1.0, 0.0, 0.0]
         } else if min_d == dy_min {
-            [0.0, -1.0, 0.0]
-        } else if min_d == dy_max {
             [0.0, 1.0, 0.0]
+        } else if min_d == dy_max {
+            [0.0, -1.0, 0.0]
         } else if min_d == dz_min {
-            [0.0, 0.0, -1.0]
-        } else {
             [0.0, 0.0, 1.0]
+        } else {
+            [0.0, 0.0, -1.0]
         };
         Some(Contact3D {
             entity_a: sphere_entity,
             entity_b: aabb_entity,
             normal: n,
-            depth: radius,
+            depth: radius + min_d,
             point: closest,
         })
     } else {
@@ -572,4 +572,41 @@ fn len3(v: [f32; 3]) -> f32 {
 #[inline]
 fn neg3(v: [f32; 3]) -> [f32; 3] {
     [-v[0], -v[1], -v[2]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_collider_contacts_point_from_a_to_b() {
+        let sphere = Collider3D::sphere(1.0);
+        let aabb = Collider3D::aabb(1.0, 1.0, 1.0);
+
+        let contact = sphere
+            .intersects(&aabb, [-1.5, 0.0, 0.0], [0.0, 0.0, 0.0])
+            .expect("overlapping sphere and AABB should collide");
+        assert_eq!(contact.normal, [1.0, 0.0, 0.0]);
+        assert!((contact.depth - 0.5).abs() < 1e-6);
+        assert_eq!(contact.point, [-1.0, 0.0, 0.0]);
+
+        let contact = aabb
+            .intersects(&sphere, [0.0, 0.0, 0.0], [-1.5, 0.0, 0.0])
+            .expect("overlapping AABB and sphere should collide");
+        assert_eq!(contact.normal, [-1.0, 0.0, 0.0]);
+        assert!((contact.depth - 0.5).abs() < 1e-6);
+        assert_eq!(contact.point, [-1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn sphere_inside_aabb_has_full_separation_depth() {
+        let sphere = Collider3D::sphere(0.5);
+        let aabb = Collider3D::aabb(1.0, 1.0, 1.0);
+        let contact = sphere
+            .intersects(&aabb, [0.8, 0.0, 0.0], [0.0, 0.0, 0.0])
+            .expect("contained sphere should collide with the AABB");
+
+        assert_eq!(contact.normal, [-1.0, 0.0, 0.0]);
+        assert!((contact.depth - 0.7).abs() < 1e-6);
+    }
 }
