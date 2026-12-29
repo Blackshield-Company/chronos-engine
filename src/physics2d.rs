@@ -563,8 +563,12 @@ pub fn circle_vs_circle(pos_a: Vec2, r_a: f32, pos_b: Vec2, r_b: f32) -> Option<
     let diff = pos_b - pos_a;
     let dist = diff.length();
     let combined = r_a + r_b;
-    if dist < combined && dist > 1e-8 {
-        let normal = diff * (1.0 / dist);
+    if dist < combined {
+        let normal = if dist > 1e-8 {
+            diff * (1.0 / dist)
+        } else {
+            Vec2::new(1.0, 0.0)
+        };
         Some(Contact2D {
             body_a: 0,
             body_b: 0,
@@ -1029,6 +1033,21 @@ mod tests {
 
         // Non-overlapping
         assert!(circle_vs_circle(Vec2::new(0.0, 0.0), 1.0, Vec2::new(3.0, 0.0), 1.0).is_none());
+    }
+
+    #[test]
+    fn test_coincident_circles_produce_contact() {
+        let contact = circle_vs_circle(
+            Vec2::new(2.0, 3.0),
+            1.0,
+            Vec2::new(2.0, 3.0),
+            0.5,
+        )
+        .expect("coincident overlapping circles should collide");
+
+        assert_eq!(contact.normal, Vec2::new(1.0, 0.0));
+        assert!((contact.depth - 1.5).abs() < 1e-6);
+        assert_eq!(contact.point, Vec2::new(3.0, 3.0));
     }
 
     #[test]
