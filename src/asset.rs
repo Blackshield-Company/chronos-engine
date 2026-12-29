@@ -98,6 +98,21 @@ pub trait Asset: 'static {
     }
 }
 
+type ReloadFn = fn(&mut dyn Any, &Path) -> Result<(), AssetError>;
+
+fn reload_asset<T: Asset>(asset: &mut dyn Any, path: &Path) -> Result<(), AssetError> {
+    asset
+        .downcast_mut::<T>()
+        .ok_or_else(|| AssetError::Load("type mismatch on reload".into()))?
+        .reload(path)
+}
+
+#[derive(Debug)]
+struct AssetEntry {
+    value: Box<dyn Any>,
+    reload: ReloadFn,
+}
+
 // ──────────────────────────────────────────────
 // AssetId Handle
 // ──────────────────────────────────────────────
@@ -128,7 +143,7 @@ impl AssetId {
 #[derive(Debug)]
 pub struct AssetRegistry {
     path_to_id: HashMap<PathBuf, AssetId>,
-    assets: HashMap<AssetId, Box<dyn Any>>,
+    assets: HashMap<AssetId, AssetEntry>,
 }
 
 impl AssetRegistry {
@@ -146,8 +161,9 @@ impl AssetRegistry {
     /// and the existing `AssetId` is returned.
     pub fn load<T: Asset>(&mut self, path: &Path) -> Result<AssetId, AssetError> {
         if let Some(&id) = self.path_to_id.get(path) {
-            if let Some(boxed) = self.assets.get_mut(&id) {
-                let asset = boxed
+            if let Some(entry) = self.assets.get_mut(&id) {
+                let asset = entry
+                    .value
                     .downcast_mut::<T>()
                     .ok_or_else(|| AssetError::Load("type mismatch on reload".into()))?;
                 asset.reload(path)?;
@@ -158,7 +174,27 @@ impl AssetRegistry {
         let asset = T::load(path)?;
         let id = AssetId::next();
         self.path_to_id.insert(path.to_path_buf(), id);
-        self.assets.insert(id, Box::new(asset));
+        self.assets.insert(
+            id,
+            AssetEntry {
+                value: Box::new(asset),
+                reload: reload_asset::<T>,
+            },
+        );
+        Ok(id)
+    }
+
+    fn reload_path(&mut self, path: &Path) -> Result<AssetId, AssetError> {
+        let id = self
+            .path_to_id
+            .get(path)
+            .copied()
+            .ok_or_else(|| AssetError::NotFound(path.to_path_buf()))?;
+        let entry = self
+            .assets
+            .get_mut(&id)
+            .ok_or_else(|| AssetError::NotFound(path.to_path_buf()))?;
+        (entry.reload)(entry.value.as_mut(), path)?;
         Ok(id)
     }
 
@@ -167,7 +203,7 @@ impl AssetRegistry {
     pub fn get<T: 'static>(&self, id: AssetId) -> Option<&T> {
         self.assets
             .get(&id)
-            .and_then(|boxed| boxed.downcast_ref::<T>())
+            .and_then(|entry| entry.value.downcast_ref::<T>())
     }
 
     /// Retrieve an exclusive reference to the asset behind `id`, if it exists
@@ -175,7 +211,7 @@ impl AssetRegistry {
     pub fn get_mut<T: 'static>(&mut self, id: AssetId) -> Option<&mut T> {
         self.assets
             .get_mut(&id)
-            .and_then(|boxed| boxed.downcast_mut::<T>())
+            .and_then(|entry| entry.value.downcast_mut::<T>())
     }
 
     /// Remove an asset from the registry. No-op if the ID doesn't exist.
@@ -353,11 +389,11 @@ impl AssetLoader {
             return Vec::new();
         }
 
-        // We can't do generic reload here since we've type-erased the assets.
-        // Collect which tracked paths changed and attempt reloads.
         let mut reloaded = Vec::new();
         for changed_path in &changed {
-            if self.tracked_paths.contains_key(changed_path) {
+            if self.tracked_paths.contains_key(changed_path)
+                && self.registry.reload_path(changed_path).is_ok()
+            {
                 reloaded.push(changed_path.clone());
             }
         }
@@ -561,6 +597,29 @@ mod tests {
         assert!(loader.get::<TextAsset>(id).is_none());
 
         cleanup("loader_test.txt");
+    }
+
+    #[test]
+    fn loader_hot_reload_reloads_tracked_asset() {
+        let path = temp_file("hot_reload_test.txt", "before");
+        let dir = path.parent().expect("temp file parent");
+        let mut loader = AssetLoader::with_watcher(dir).expect("loader with watcher");
+        let id = loader.load::<TextAsset>(&path).expect("load");
+        fs::write(&path, "after").expect("update asset");
+
+        let (tx, rx) = channel();
+        loader.watcher.as_mut().expect("watcher").rx = rx;
+        tx.send(Ok(Event::new(EventKind::Modify(
+            notify::event::ModifyKind::Any,
+        ))
+        .add_path(path.clone())))
+        .expect("queue change");
+
+        let reloaded = loader.hot_reload();
+        assert_eq!(reloaded, vec![path.clone()]);
+        assert_eq!(loader.get::<TextAsset>(id).expect("get").content, "after");
+
+        cleanup("hot_reload_test.txt");
     }
 
     // ── Test 8: HotReloadWatcher::poll_changes drains events ──
