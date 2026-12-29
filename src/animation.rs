@@ -710,14 +710,20 @@ impl SpriteAnimation {
         self.frame_time += dt * self.speed;
         self.elapsed += dt * self.speed;
 
-        let current_duration = self.frames[self.current_frame].duration;
-        if self.frame_time >= current_duration {
-            self.frame_time -= current_duration;
+        while self.frame_time >= self.frames[self.current_frame].duration {
+            self.frame_time -= self.frames[self.current_frame].duration;
             self.current_frame += 1;
 
             if self.current_frame >= self.frames.len() {
                 if self.looping {
                     self.current_frame = 0;
+                    let total_duration = self.total_duration();
+                    if total_duration > 0.0 {
+                        self.frame_time %= total_duration;
+                    } else {
+                        self.frame_time = 0.0;
+                        break;
+                    }
                 } else {
                     self.current_frame = self.frames.len() - 1;
                     return None;
@@ -1527,6 +1533,30 @@ mod tests {
         let mut anim = SpriteAnimation::new(frames).with_speed(2.0);
 
         anim.update(0.1); // At speed 2x, 0.1 * 2 = 0.2, which equals frame duration
+        assert_eq!(anim.current_frame, 1);
+    }
+
+    #[test]
+    fn test_sprite_animation_large_dt_preserves_frame_timing() {
+        let frames = vec![
+            SpriteFrame::new(0, 0.1),
+            SpriteFrame::new(1, 0.1),
+            SpriteFrame::new(2, 0.1),
+        ];
+        let mut anim = SpriteAnimation::new(frames);
+
+        let frame = anim.update(0.25).expect("looping frame");
+        assert_eq!(frame.sprite_index, 2);
+        assert!((anim.frame_time - 0.05).abs() < 0.0001);
+    }
+
+    #[test]
+    fn test_sprite_animation_large_dt_finishes_non_looping() {
+        let frames = vec![SpriteFrame::new(0, 0.1), SpriteFrame::new(1, 0.1)];
+        let mut anim = SpriteAnimation::new(frames).with_looping(false);
+
+        assert!(anim.update(0.25).is_none());
+        assert!(anim.is_finished());
         assert_eq!(anim.current_frame, 1);
     }
 
