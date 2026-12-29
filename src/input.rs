@@ -686,7 +686,12 @@ impl InputManager {
 
         let action_indices = ctx.actions_for_source(source);
         for &idx in action_indices {
-            let action_name = &ctx.actions[idx].name;
+            let action = &ctx.actions[idx];
+            let action_name = &action.name;
+            let pressed = pressed
+                || action.binding.sources.iter().any(|source| {
+                    self.source_pressed.get(source).copied().unwrap_or(false)
+                });
             let current = self
                 .action_states
                 .get(action_name.as_str())
@@ -768,6 +773,33 @@ mod tests {
         assert!(mgr.just_pressed("jump"));
 
         mgr.end_frame();
+        mgr.process_event(&InputEvent::GamepadReleased(GamepadButton::South));
+        assert!(mgr.just_released("jump"));
+    }
+
+    #[test]
+    fn releasing_one_source_keeps_multi_source_action_pressed() {
+        let ctx = InputContext::new("gameplay").bind(
+            "jump",
+            Binding::many(vec![
+                InputSource::Key(KeyCode::Space),
+                InputSource::Gamepad(GamepadButton::South),
+            ]),
+        );
+
+        let mut mgr = InputManager::new();
+        mgr.add_context(ctx);
+        mgr.set_context("gameplay");
+        mgr.process_event(&InputEvent::KeyPressed(KeyCode::Space));
+        mgr.process_event(&InputEvent::GamepadPressed(GamepadButton::South));
+        mgr.end_frame();
+
+        mgr.process_event(&InputEvent::KeyReleased(KeyCode::Space));
+        assert!(mgr.pressed("jump"));
+        assert!(!mgr.just_released("jump"));
+
+        mgr.end_frame();
+        assert!(mgr.pressed("jump"));
         mgr.process_event(&InputEvent::GamepadReleased(GamepadButton::South));
         assert!(mgr.just_released("jump"));
     }
