@@ -98,9 +98,9 @@ impl TileMap {
         let chunk_world = self.tile_size * CHUNK_SIZE as f32;
 
         let min_cx = ((cam_x - half_w) / chunk_world).floor() as i32;
-        let max_cx = ((cam_x + half_w) / chunk_world).ceil() as i32;
+        let max_cx = ((cam_x + half_w) / chunk_world).floor() as i32;
         let min_cy = ((cam_y - half_h) / chunk_world).floor() as i32;
-        let max_cy = ((cam_y + half_h) / chunk_world).ceil() as i32;
+        let max_cy = ((cam_y + half_h) / chunk_world).floor() as i32;
 
         let mut visible = Vec::new();
         for cy in min_cy..=max_cy {
@@ -121,5 +121,21 @@ impl TileMap {
     /// Iterator over all chunks.
     pub fn chunks(&self) -> impl Iterator<Item = &TileChunk> {
         self.chunks.values()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_chunks_exclude_chunks_beyond_viewport_edge() {
+        let mut map = TileMap::new(1.0);
+        map.get_or_create_chunk(0, 0);
+        map.get_or_create_chunk(1, 0);
+
+        let visible = map.visible_chunks(8.0, 8.0, 15.0, 15.0);
+        assert_eq!(visible.len(), 1);
+        assert_eq!((visible[0].cx, visible[0].cy), (0, 0));
     }
 }
