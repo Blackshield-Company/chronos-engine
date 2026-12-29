@@ -514,23 +514,23 @@ fn aabb_aabb_contact(
 
     let (depth, normal) = if overlap_x <= overlap_y && overlap_x <= overlap_z {
         let n = if pa[0] < pb[0] {
-            [-1.0, 0.0, 0.0]
-        } else {
             [1.0, 0.0, 0.0]
+        } else {
+            [-1.0, 0.0, 0.0]
         };
         (overlap_x, n)
     } else if overlap_y <= overlap_z {
         let n = if pa[1] < pb[1] {
-            [0.0, -1.0, 0.0]
-        } else {
             [0.0, 1.0, 0.0]
+        } else {
+            [0.0, -1.0, 0.0]
         };
         (overlap_y, n)
     } else {
         let n = if pa[2] < pb[2] {
-            [0.0, 0.0, -1.0]
-        } else {
             [0.0, 0.0, 1.0]
+        } else {
+            [0.0, 0.0, -1.0]
         };
         (overlap_z, n)
     };
@@ -577,6 +577,30 @@ fn neg3(v: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aabb_contact_resolution_separates_bodies() {
+        let aabb = Collider3D::aabb(1.0, 1.0, 1.0);
+        let contact = aabb
+            .intersects(&aabb, [0.0, 0.0, 0.0], [1.5, 0.0, 0.0])
+            .expect("overlapping AABBs should collide");
+        assert_eq!(contact.normal, [1.0, 0.0, 0.0]);
+
+        let mut world = PhysicsWorld3D::new();
+        world.add_body(RigidBody3D::new(1));
+        world.add_body(RigidBody3D::new(2).with_position(1.5, 0.0, 0.0));
+        world.resolve_collisions(
+            &[Contact3D {
+                entity_a: 1,
+                entity_b: 2,
+                ..contact
+            }],
+            0.0,
+        );
+
+        assert!((world.bodies[0].position[0] + 0.25).abs() < 1e-6);
+        assert!((world.bodies[1].position[0] - 1.75).abs() < 1e-6);
+    }
 
     #[test]
     fn mixed_collider_contacts_point_from_a_to_b() {
