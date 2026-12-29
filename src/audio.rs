@@ -253,7 +253,7 @@ impl SfxPlayer {
 
     /// Stops all sound effects and clears the queue.
     pub fn stop(&self) {
-        self.sink.clear();
+        self.sink.stop();
     }
 
     /// Returns true if no sounds are queued or playing.
@@ -439,7 +439,7 @@ impl MusicPlayer {
 
     /// Stops all music, including any crossfading tracks.
     pub fn stop(&mut self) {
-        self.sink.clear();
+        self.sink.stop();
         if let Some(old_sink) = self.fading_sink.take() {
             old_sink.stop();
         }
@@ -530,6 +530,8 @@ impl AudioEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
 
     #[test]
     fn volume_control_clamps_values() {
@@ -604,30 +606,64 @@ mod tests {
 
     #[test]
     fn sfx_player_can_play_again_after_stop() {
-        let mut wav = Vec::new();
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&38u32.to_le_bytes());
-        wav.extend_from_slice(b"WAVEfmt ");
-        wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&8_000u32.to_le_bytes());
-        wav.extend_from_slice(&16_000u32.to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes());
-        wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&2u32.to_le_bytes());
-        wav.extend_from_slice(&0i16.to_le_bytes());
+        let (result_tx, result_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut wav = Vec::new();
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&38u32.to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt ");
+            wav.extend_from_slice(&16u32.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&1u16.to_le_bytes());
+            wav.extend_from_slice(&8_000u32.to_le_bytes());
+            wav.extend_from_slice(&16_000u32.to_le_bytes());
+            wav.extend_from_slice(&2u16.to_le_bytes());
+            wav.extend_from_slice(&16u16.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&2u32.to_le_bytes());
+            wav.extend_from_slice(&0i16.to_le_bytes());
 
-        let (sink, _queue) = Sink::new_idle();
-        let player = SfxPlayer { sink };
-        player.play_bytes(wav.clone(), 1.0).expect("first play");
-        assert!(!player.is_empty());
+            let (sink, mut queue) = Sink::new_idle();
+            let player = Arc::new(SfxPlayer { sink });
+            let pump_player = Arc::clone(&player);
+            let (pump_tx, pump_rx) = mpsc::channel();
+            let (drained_tx, drained_rx) = mpsc::channel();
+            let pump_thread = std::thread::spawn(move || {
+                while pump_rx.recv().is_ok() {
+                    while !pump_player.is_empty() {
+                        if queue.next().is_none() {
+                            break;
+                        }
+                    }
+                    if drained_tx.send(()).is_err() {
+                        break;
+                    }
+                }
+            });
 
-        player.stop();
-        assert!(player.is_empty());
-        player.play_bytes(wav, 1.0).expect("second play");
-        assert!(!player.is_empty(), "stopped player must accept new sounds");
+            player.play_bytes(wav.clone(), 1.0).expect("first play");
+            assert!(!player.is_empty());
+
+            player.stop();
+            pump_tx.send(()).expect("start audio pump");
+            drained_rx.recv().expect("drain stopped sound");
+            assert!(player.is_empty());
+
+            player.play_bytes(wav, 1.0).expect("second play");
+            assert!(!player.is_empty(), "stopped player must accept new sounds");
+            pump_tx.send(()).expect("restart audio pump");
+            drained_rx.recv().expect("drain replayed sound");
+            assert!(player.is_empty());
+
+            drop(pump_tx);
+            drop(player);
+            pump_thread.join().expect("join audio pump");
+            let _ = result_tx.send(());
+        });
+
+        result_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("sfx stop/replay test did not complete");
     }
 
     #[test]
