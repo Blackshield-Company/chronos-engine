@@ -253,7 +253,7 @@ impl SfxPlayer {
 
     /// Stops all sound effects and clears the queue.
     pub fn stop(&self) {
-        self.sink.stop();
+        self.sink.clear();
     }
 
     /// Returns true if no sounds are queued or playing.
@@ -439,7 +439,7 @@ impl MusicPlayer {
 
     /// Stops all music, including any crossfading tracks.
     pub fn stop(&mut self) {
-        self.sink.stop();
+        self.sink.clear();
         if let Some(old_sink) = self.fading_sink.take() {
             old_sink.stop();
         }
@@ -600,6 +600,34 @@ mod tests {
         let buf = SoundBuffer::new();
         let result = buf.decoder("nonexistent.wav");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn sfx_player_can_play_again_after_stop() {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&38u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&8_000u32.to_le_bytes());
+        wav.extend_from_slice(&16_000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&2u32.to_le_bytes());
+        wav.extend_from_slice(&0i16.to_le_bytes());
+
+        let (sink, _queue) = Sink::new_idle();
+        let player = SfxPlayer { sink };
+        player.play_bytes(wav.clone(), 1.0).expect("first play");
+        assert!(!player.is_empty());
+
+        player.stop();
+        assert!(player.is_empty());
+        player.play_bytes(wav, 1.0).expect("second play");
+        assert!(!player.is_empty(), "stopped player must accept new sounds");
     }
 
     #[test]
