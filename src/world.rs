@@ -360,6 +360,7 @@ impl World {
             }
         }
 
+        results.sort_by_key(|(entity, _)| entity.index());
         results
     }
 

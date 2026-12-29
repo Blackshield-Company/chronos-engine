@@ -1,5 +1,5 @@
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::entity::Entity;
 
@@ -8,14 +8,14 @@ use crate::entity::Entity;
 /// Each component type (Position, Health, etc.) has its own storage instance
 /// that holds all instances of that component across all entities.
 ///
-/// Internally we store a HashMap from Entity → boxed data. This is the
+/// Internally we store a BTreeMap from Entity → boxed data. This is the
 /// simplest "per-entity" storage. A real production engine would use
 /// cache-friendly sparse-set or vector-of-structs, but this gets us
 /// working for Phase 2.
 pub struct ComponentStorage {
     type_id: TypeId,
     /// entity index → boxed component data
-    pub(crate) data: HashMap<u32, Box<dyn Any + Send + Sync>>,
+    pub(crate) data: BTreeMap<u32, Box<dyn Any + Send + Sync>>,
 }
 
 impl ComponentStorage {
@@ -23,7 +23,7 @@ impl ComponentStorage {
     pub fn new<T: Send + Sync + 'static>() -> Self {
         ComponentStorage {
             type_id: TypeId::of::<T>(),
-            data: HashMap::new(),
+            data: BTreeMap::new(),
         }
     }
 

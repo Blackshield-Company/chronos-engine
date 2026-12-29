@@ -32,6 +32,36 @@ fn component_add_get_remove() {
 }
 
 #[test]
+fn ecs_queries_follow_entity_index_order() {
+    let mut world = World::new();
+    let entities: Vec<_> = (0..32).map(|_| world.create_entity()).collect();
+    for &entity in entities.iter().rev() {
+        world.add_component(entity, Position { x: 0.0, y: 0.0 });
+        world.add_component(entity, Velocity { x: 0.0, y: 0.0 });
+    }
+
+    let expected: Vec<_> = entities.iter().map(|entity| entity.index()).collect();
+    let queried: Vec<_> = world
+        .query::<Position>()
+        .map(|(entity, _)| entity.index())
+        .collect();
+    assert_eq!(queried, expected);
+
+    let queried_mut: Vec<_> = world
+        .query_mut::<Position>()
+        .map(|(entity, _)| entity.index())
+        .collect();
+    assert_eq!(queried_mut, expected);
+
+    let queried_all: Vec<_> = world
+        .query_with_all::<Position>(&[std::any::TypeId::of::<Velocity>()])
+        .into_iter()
+        .map(|(entity, _)| entity.index())
+        .collect();
+    assert_eq!(queried_all, expected);
+}
+
+#[test]
 fn entity_exists_after_destroy() {
     let mut world = World::new();
     let e = world.create_entity();
