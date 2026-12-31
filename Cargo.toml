@@ -60,7 +60,7 @@ version = "0.20"
 optional = true
 
 [dependencies.notify]
-version = "7"
+version = "9"
 optional = true
 
 [dependencies.egui]
